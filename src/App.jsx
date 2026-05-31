@@ -17,6 +17,10 @@ const api = {
     headers: {"Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{})},
     body: JSON.stringify(data)
   }).then(r => r.json()),
+  del: (path, token) => fetch(API + path, {
+    method: "DELETE",
+    headers: {...(token?{Authorization:"Bearer "+token}:{})},
+  }).then(r => r.json()),
 };
 
 const fmt = n => (Number(n) || 0).toLocaleString("uz-UZ") + " so'm";
@@ -314,7 +318,15 @@ const normalizeRestaurant = r => ({
   rating: Number(r.rating) || 4.5,
   lat: Number(r.lat) || SHAHRISABZ.lat,
   lon: Number(r.lon) || SHAHRISABZ.lon,
-  hours: r.hours || "09:00 - 23:00",
+  hours: r.work_hours || r.hours || "09:00 - 23:00",
+});
+
+const normalizeMenu = menu => ({
+  categories: menu?.categories || [],
+  items: (menu?.items || []).map(item => ({
+    ...item,
+    gallery: item.gallery || item.gallery_images || [],
+  })),
 });
 
 export default function App() {
@@ -469,6 +481,19 @@ export default function App() {
     return () => clearInterval(iv);
   }, [view, trackingOrder, token]);
 
+  useEffect(() => {
+    if (!adminOpen || !adminRestaurantId) return;
+    api.get(`/api/restaurants/${adminRestaurantId}/menu`).then(rawMenu => {
+      const menu = normalizeMenu(rawMenu);
+      if (!menu?.categories?.length && !menu?.items?.length) return;
+      setCustomMenus(prev => {
+        const next = { ...prev, [String(adminRestaurantId)]: menu };
+        writeCustomMenus(next);
+        return next;
+      });
+    }).catch(() => {});
+  }, [adminOpen, adminRestaurantId]);
+
   const activeAddr = addresses.find(a=>a.active) || addresses[0];
 
   // ── Brauzer "orqaga" tugmasi ilova ichida ishlashi uchun ──
@@ -533,7 +558,7 @@ export default function App() {
     setMenuCat("");
     setMenuLoading(true);
     try {
-      const m = await api.get(`/api/restaurants/${r.id}/menu`);
+      const m = normalizeMenu(await api.get(`/api/restaurants/${r.id}/menu`));
       const localMenu = customMenus[String(r.id)] || { categories: [], items: [] };
       const loadedMenu = {
         categories: [...(m.categories || []), ...(localMenu.categories || [])],
@@ -644,6 +669,9 @@ export default function App() {
       writeStoredOrders(next);
       return next;
     });
+    if (token && patch.stage !== undefined && !String(id).startsWith("local-")) {
+      api.patch(`/api/orders/${id}/stage`, { stage: patch.stage }, token).catch(() => {});
+    }
   };
 
   const nextOrderStage = id => {
@@ -671,32 +699,40 @@ export default function App() {
     }
   };
 
-  const addAdminCategory = () => {
+  const addAdminCategory = async () => {
     if (!selectedAdminRestaurant || !newCategory.trim()) return;
     const current = customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant);
     const exists = current.categories.some(c => c.name.toLowerCase() === newCategory.trim().toLowerCase());
     if (exists) { addToast("Bu bo'lim bor", "err"); return; }
-    const category = {
+    let category = {
       id: selectedAdminRestaurant.id * 10000 + ++adminIdRef.current,
       restaurant_id: selectedAdminRestaurant.id,
       name: newCategory.trim(),
       sort_order: current.categories.length + 1,
       is_custom: true,
     };
+    if (token) {
+      try {
+        const saved = await api.post(`/api/restaurants/${selectedAdminRestaurant.id}/categories`, { name: newCategory.trim() }, token);
+        if (!saved?.error) category = saved;
+      } catch {
+        // Backend ruxsat bermasa ham demo rejimida panel ishlashda davom etadi.
+      }
+    }
     saveCustomMenu(selectedAdminRestaurant.id, { ...current, categories: [...current.categories, category] });
     setNewCategory("");
     setNewItem(prev => ({ ...prev, category: category.name }));
     addToast("Bo'lim qo'shildi ✓");
   };
 
-  const addAdminItem = () => {
+  const addAdminItem = async () => {
     if (!selectedAdminRestaurant || !newItem.name.trim()) return;
     const current = customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant);
     const category = current.categories.find(c => c.name === newItem.category) || current.categories[0];
     if (!category) { addToast("Avval bo'lim qo'shing", "err"); return; }
     const price = Number(String(newItem.price).replace(/\D/g, ""));
     if (!price) { addToast("Narx kiriting", "err"); return; }
-    const item = {
+    let item = {
       id: selectedAdminRestaurant.id * 100000 + ++adminIdRef.current,
       restaurant_id: selectedAdminRestaurant.id,
       category_id: category.id,
@@ -708,6 +744,25 @@ export default function App() {
       is_available: true,
       is_custom: true,
     };
+    const payload = {
+      category_id: category.id,
+      name: item.name,
+      description: item.description,
+      price,
+      image_url: item.image_url,
+      image_base64: item.image_url?.startsWith("data:image/") ? item.image_url : undefined,
+      gallery_images: item.gallery,
+    };
+    if (token) {
+      try {
+        const saved = editingItemId
+          ? await api.patch(`/api/restaurants/menu/items/${editingItemId}`, payload, token)
+          : await api.post(`/api/restaurants/${selectedAdminRestaurant.id}/menu/items`, payload, token);
+        if (!saved?.error) item = { ...item, ...saved, gallery: saved.gallery || saved.gallery_images || item.gallery };
+      } catch {
+        // Rasm katta yoki token yetarli bo'lmasa local menyu orqali sinov davom etadi.
+      }
+    }
     const items = editingItemId
       ? current.items.map(existing => String(existing.id) === String(editingItemId) ? { ...existing, ...item, id: existing.id } : existing)
       : [item, ...current.items];
@@ -734,6 +789,9 @@ export default function App() {
   const deleteAdminItem = itemId => {
     if (!selectedAdminRestaurant) return;
     const current = customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant);
+    if (token && !String(itemId).startsWith("local-")) {
+      api.del(`/api/restaurants/menu/items/${itemId}`, token).catch(() => {});
+    }
     saveCustomMenu(selectedAdminRestaurant.id, { ...current, items: current.items.filter(item => String(item.id) !== String(itemId)) });
     if (String(editingItemId) === String(itemId)) {
       setEditingItemId(null);
@@ -749,6 +807,9 @@ export default function App() {
       return next;
     });
     setRestaurants(prev => prev.map(r => String(r.id) === String(restaurantId) ? { ...r, ...patch } : r));
+    if (token && patch.hours !== undefined) {
+      api.patch(`/api/restaurants/${restaurantId}`, { work_hours: patch.hours }, token).catch(() => {});
+    }
   };
 
   const leastBusyCourier = () => COURIERS
