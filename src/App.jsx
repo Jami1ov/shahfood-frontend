@@ -371,7 +371,8 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, [view, checkoutOpen]);
 
-  const restWithDist = restaurants.map(r=>({...r, dist:haversine(userLoc.lat,userLoc.lon,r.lat,r.lon)}));
+  const restWithDist = restaurants.filter(r=>r.has_menu !== false)
+    .map(r=>({...r, dist:haversine(userLoc.lat,userLoc.lon,r.lat,r.lon)}));
   const sorted = [...restWithDist].sort((a,b)=> sortBy==="distance" ? a.dist-b.dist : sortBy==="rating" ? b.rating-a.rating : a.fee-b.fee);
   const filteredHome = sorted.filter(r=>{
     const mc = homeCat==="all" || r.cats.includes(homeCat);
