@@ -3,7 +3,7 @@ import { Search, MapPin, Heart, Clock, Star, Home, ShoppingBag, ArrowLeft, Plus,
 
 const P = "#F97316";
 
-const API = import.meta.env.VITE_API_URL || "https://shahfood-backend-production.up.railway.app";
+const API = import.meta.env.VITE_API_URL || "https://dasturxon-api-68ii.onrender.com";
 
 const api = {
   get: (path) => fetch(API + path).then(r => r.json()),
