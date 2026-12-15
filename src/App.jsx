@@ -172,6 +172,12 @@ function StaffList({token,type}) {
   return rows.length?rows.map(r=><p key={r.id}>{r.code ? r.code+" "+r.discount_percent+"%" : r.name+(r.is_available?" (bo‘sh)":" (band)")}</p>):<p>Ro‘yxat bo‘sh</p>;
 }
 
+const mini = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
+if (mini) {
+  mini.ready();
+  mini.expand();
+}
+
 export default function App() {
   const [view, setView] = useState(staffLink && !localStorage.getItem("dx_token") ? "auth" : "main");
   const [isDesktop, setIsDesktop] = useState(typeof window !== "undefined" && window.innerWidth >= 768);
@@ -233,7 +239,24 @@ export default function App() {
   const [sortBy, setSortBy] = useState("distance");
 
   // ── Real auth (telefon → kod → token) ──
-  const [token, setToken] = useState(() => localStorage.getItem("dx_token"));
+  const [token, setToken] = useState(() => mini ? null : localStorage.getItem("dx_token"));
+  const [miniNotice,setMiniNotice]=useState(mini ? "Telegram orqali kirilmoqda..." : "");
+  useEffect(()=>{
+    if (!mini) return;
+    const controller = new AbortController();
+    fetch(API+"/api/auth/telegram",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({initData:mini.initData}),signal:controller.signal
+    }).then(async response=>{
+      if(response.status===409) return setMiniNotice("Botda /start bosing, telefon raqamingizni ulashing va menyuni qayta oching.");
+      if(!response.ok) throw Error();
+      const data=await response.json();
+      if(!controller.signal.aborted){setToken(data.token);setMiniNotice("");}
+    }).catch(()=>{
+      if(!controller.signal.aborted) setMiniNotice("Telegram orqali kirilmadi. Menyuni qayta oching yoki Profil orqali kiring.");
+    });
+    return ()=>controller.abort();
+  },[]);
   const [user,setUser] = useState(null);
   const courierName = user?.name;
   const adminRole = staffRole(user?.role);
@@ -367,6 +390,12 @@ export default function App() {
       else if (view !== "main") { setView("main"); }
       // Aks holda (bosh sahifada) — brauzer normal ishlaydi (saytdan chiqadi)
     };
+    if (mini && mini.isVersionAtLeast("6.1")) {
+      const back=mini.BackButton;
+      if (view !== "main" || checkoutOpen) back.show(); else back.hide();
+      back.onClick(onPop);
+      return ()=>back.offClick(onPop);
+    }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [view, checkoutOpen]);
@@ -710,8 +739,10 @@ export default function App() {
     setLoginLoading(true); setLoginErr("");
     api.post("/api/auth/verify-code", { phone, code: loginCode, name: loginName||undefined }).then(r => {
       if(r.error || !r.token){ setLoginErr(r.error||"Kod noto'g'ri"); return; }
-      localStorage.setItem("dx_token", r.token);
-      localStorage.setItem("dx_user", JSON.stringify(r.user));
+      if (!mini) {
+        localStorage.setItem("dx_token", r.token);
+        localStorage.setItem("dx_user", JSON.stringify(r.user));
+      }
       setToken(r.token); setUser(r.user);
       setLoginStep("phone"); setLoginCode(""); setLoginPhone(""); setLoginName(""); setLoginErr("");
       addToast(`Xush kelibsiz, ${r.user?.name||""}! 👋`);
@@ -1283,6 +1314,7 @@ export default function App() {
         </div>
       )}
 
+      {miniNotice&&!token&&<div role="status" style={{padding:12,background:"#fff2df",color:"#633c18"}}>{miniNotice}</div>}
       {tab==="home"&&(
         <>
           {isDesktop ? (
