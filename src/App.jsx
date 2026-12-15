@@ -3,7 +3,7 @@ import { Search, MapPin, Heart, Clock, Star, Home, ShoppingBag, ArrowLeft, Plus,
 
 const P = "#F97316";
 
-const API = "https://shahfood-backend-production.up.railway.app";
+const API = import.meta.env.VITE_API_URL || "https://shahfood-backend-production.up.railway.app";
 
 const api = {
   get: (path) => fetch(API + path).then(r => r.json()),
@@ -34,15 +34,12 @@ const haversine = (lat1,lon1,lat2,lon2) => {
 
 const SHAHRISABZ = {lat:39.0593, lon:66.8487};
 
-const PROMCODES = {"DASTURXON10":{disc:10,label:"10% chegirma"},"YANGI50":{disc:50,label:"50% yetkazma"},"BIRINCHI":{disc:15,label:"15% chegirma"}};
+const staffLink = ["#admin","#admin-owner","#admin-courier"].includes(location.hash);
 const ORDER_STAGES = ["Qabul qilindi","Tayyorlanmoqda","Kuryer yo'lda","Yetkazildi"];
 const STAGE_ICONS = ["✅","👨‍🍳","🛵","🎉"];
 const REVIEW_TAGS = ["Tez yetkazdi","Issiq keldi","Chiroyli qadoq","Taom zo'r","Kuryer yaxshi","Narx mos"];
 const CATS = [{id:"all",label:"Barchasi",e:"🍽️"},{id:"uzbek",label:"Milliy taomlar",e:"🍲"},{id:"fastfood",label:"Fast Food",e:"🍔"},{id:"pizza",label:"Pitsa",e:"🍕"},{id:"cafe",label:"Kafe",e:"☕"},{id:"sweet",label:"Shirinlik",e:"🍰"},{id:"soup",label:"Suyuq ovqatlar",e:"🥣"},{id:"bbq",label:"Gril & Kabob",e:"🍖"},{id:"drinks",label:"Ichimliklar",e:"🥤"}];
-const ORDER_CACHE_KEY = "dx_orders";
-const CUSTOM_MENU_KEY = "dx_custom_menus";
-const RESTAURANT_META_KEY = "dx_restaurant_meta";
-const COURIERS = ["Azizbek", "Sardor", "Javohir", "Bekzod"];
+const staffRole = role => ({restaurant_owner:"owner",admin:"admin",courier:"courier"})[role];
 
 const safeDate = value => {
   const date = value ? new Date(value) : new Date();
@@ -128,70 +125,6 @@ const normalizeOrder = (order = {}) => {
   };
 };
 
-const readStoredOrders = () => {
-  if (typeof window === "undefined") return [];
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(ORDER_CACHE_KEY) || "[]");
-    return (Array.isArray(parsed) ? parsed : []).map(normalizeOrder);
-  } catch {
-    window.localStorage.removeItem(ORDER_CACHE_KEY);
-    return [];
-  }
-};
-
-const readCustomMenus = () => {
-  if (typeof window === "undefined") return {};
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(CUSTOM_MENU_KEY) || "{}");
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    window.localStorage.removeItem(CUSTOM_MENU_KEY);
-    return {};
-  }
-};
-
-const writeCustomMenus = menus => {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(CUSTOM_MENU_KEY, JSON.stringify(menus));
-  } catch {
-    // Demo admin ma'lumotlari saqlanmasa ham ilova ishlashda davom etadi.
-  }
-};
-
-const readRestaurantMeta = () => {
-  if (typeof window === "undefined") return {};
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(RESTAURANT_META_KEY) || "{}");
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    window.localStorage.removeItem(RESTAURANT_META_KEY);
-    return {};
-  }
-};
-
-const writeRestaurantMeta = meta => {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(RESTAURANT_META_KEY, JSON.stringify(meta));
-  } catch {
-    // Restoran sozlamalari local demo rejimida saqlanmasa ham panel ishlaydi.
-  }
-};
-
-const writeStoredOrders = orders => {
-  if (typeof window === "undefined") return;
-  try {
-    const serializable = orders.slice(0, 50).map(order => ({
-      ...order,
-      date: order.date instanceof Date ? order.date.toISOString() : order.date,
-    }));
-    window.localStorage.setItem(ORDER_CACHE_KEY, JSON.stringify(serializable));
-  } catch {
-    // Saqlash ishlamasa ham asosiy buyurtma oqimini to'xtatmaymiz.
-  }
-};
-
 const mergeOrders = (...groups) => {
   const merged = new Map();
   groups.flat().filter(Boolean).map(normalizeOrder).forEach(order => {
@@ -205,106 +138,6 @@ const mergeOrders = (...groups) => {
   });
   return [...merged.values()].sort((a, b) => safeDate(b.date) - safeDate(a.date));
 };
-
-const FALLBACK_MENUS = {
-  uzbek: {
-    categories: ["Birinchi taom", "Ikkinchi taom", "Salatlar", "Ichimliklar"],
-    items: [
-      ["Manti (6 ta)", "Qo'lda tugilgan, qaymoq bilan", 22000, "Birinchi taom"],
-      ["Chuchvara", "Mayda xamir, qaymoqli sous", 18000, "Birinchi taom"],
-      ["Osh", "Milliy guruchli osh", 25000, "Ikkinchi taom"],
-      ["Qozon kabob", "Kartoshka va go'sht bilan", 32000, "Ikkinchi taom"],
-      ["Achichuk", "Pomidor va piyoz salati", 10000, "Salatlar"],
-      ["Ko'k choy", "Issiq choy", 4000, "Ichimliklar"],
-    ],
-  },
-  fastfood: {
-    categories: ["Burgerlar", "Snacklar", "Ichimliklar"],
-    items: [
-      ["Classic Burger", "Mol go'shti, salat, maxsus sous", 26000, "Burgerlar"],
-      ["Chicken Burger", "Qovurilgan tovuq filesi", 24000, "Burgerlar"],
-      ["Kartoshka fri", "Sous bilan", 12000, "Snacklar"],
-      ["Nuggets (6 ta)", "Tovuq nuggets", 16000, "Snacklar"],
-      ["Cola 0.5L", "Sovuq ichimlik", 8000, "Ichimliklar"],
-    ],
-  },
-  pizza: {
-    categories: ["Pitstalar", "Qo'shimcha", "Ichimliklar"],
-    items: [
-      ["Margarita 30sm", "Mozzarella va pomidor sousi", 38000, "Pitstalar"],
-      ["Pepperoni 30sm", "Kolbasa va pishloq", 45000, "Pitstalar"],
-      ["Chicken BBQ 35sm", "Tovuq va BBQ sous", 54000, "Pitstalar"],
-      ["Kartoshka fri", "Sous bilan", 12000, "Qo'shimcha"],
-      ["Limonad", "Uy limonadi", 10000, "Ichimliklar"],
-    ],
-  },
-  cafe: {
-    categories: ["Kofe", "Pishiriqlar", "Shirinliklar", "Ichimliklar"],
-    items: [
-      ["Americano", "Klassik qora kofe", 9000, "Kofe"],
-      ["Cappuccino", "Sutli yumshoq kofe", 14000, "Kofe"],
-      ["Croissant", "Yangi pishirilgan", 12000, "Pishiriqlar"],
-      ["Cheesecake", "Qulupnay sousi bilan", 22000, "Shirinliklar"],
-      ["Fresh juice", "Tabiiy sharbat", 15000, "Ichimliklar"],
-    ],
-  },
-  sweet: {
-    categories: ["Muzqaymoq", "Shirinliklar", "Ichimliklar"],
-    items: [
-      ["Sundae", "3 shar muzqaymoq", 16000, "Muzqaymoq"],
-      ["Milkshake", "Qalin sutli kokteyl", 18000, "Ichimliklar"],
-      ["Waffle", "Meva va qaymoq bilan", 20000, "Shirinliklar"],
-      ["Tort bo'lagi", "Kunlik assortiment", 18000, "Shirinliklar"],
-    ],
-  },
-  bbq: {
-    categories: ["Kaboblar", "Setlar", "Salatlar", "Ichimliklar"],
-    items: [
-      ["Qo'zi shashlik", "4 shampur", 36000, "Kaboblar"],
-      ["Tovuq shashlik", "4 shampur", 30000, "Kaboblar"],
-      ["Aralash set", "2 kishilik kabob set", 78000, "Setlar"],
-      ["Achichuk", "Pomidor va piyoz", 10000, "Salatlar"],
-      ["Ayron", "Sovuq ichimlik", 7000, "Ichimliklar"],
-    ],
-  },
-};
-
-const getFallbackMenu = (restaurant) => {
-  const cats = Array.isArray(restaurant?.cats) ? restaurant.cats : [];
-  const kind = cats.find(c => FALLBACK_MENUS[c]) || "uzbek";
-  const template = FALLBACK_MENUS[kind];
-  const categories = template.categories.map((name, index) => ({
-    id: restaurant.id * 100 + index + 1,
-    restaurant_id: restaurant.id,
-    name,
-    sort_order: index + 1,
-    is_fallback: true,
-  }));
-  const categoryByName = Object.fromEntries(categories.map(c => [c.name, c.id]));
-  const items = template.items.map(([name, description, price, categoryName], index) => ({
-    id: restaurant.id * 1000 + index + 1,
-    restaurant_id: restaurant.id,
-    category_id: categoryByName[categoryName],
-    name,
-    description,
-    price,
-    image_url: null,
-    is_available: true,
-    is_fallback: true,
-  }));
-  return { categories, items };
-};
-
-const FALLBACK_RESTAURANTS = [
-  { id: 1, name: "Milliy Ta'm", emoji: "🍲", category: ["uzbek"], rating: 4.6, review_count: 261, delivery_fee: 7000, min_order: 25000, lat: 39.0598, lon: 66.8492, is_open: true, badge: "Halol", bg_gradient: "linear-gradient(145deg,#4148bf,#6672ff)", address: "Shahrisabz markazi", phone: "+998 90 123 45 67" },
-  { id: 2, name: "Temur Cafe", emoji: "☕", category: ["cafe"], rating: 4.5, review_count: 183, delivery_fee: 7000, min_order: 22000, lat: 39.0605, lon: 66.8501, is_open: true, badge: "Tez yetkazma", bg_gradient: "linear-gradient(145deg,#27789b,#54b9d3)", address: "Amir Temur ko'chasi", phone: "+998 91 222 33 44" },
-  { id: 3, name: "Oq Saroy", emoji: "🕌", category: ["uzbek"], rating: 4.7, review_count: 312, delivery_fee: 8000, min_order: 30000, lat: 39.0608, lon: 66.8504, is_open: true, badge: "Premium", bg_gradient: "linear-gradient(145deg,#7c3aed,#c084fc)", address: "Oq Saroy yaqinida", phone: "+998 93 444 55 66" },
-  { id: 4, name: "Shakarchi", emoji: "🍰", category: ["sweet"], rating: 4.6, review_count: 209, delivery_fee: 7000, min_order: 18000, lat: 39.0599, lon: 66.8506, is_open: true, badge: "Eng sevimli", bg_gradient: "linear-gradient(145deg,#db2777,#f9a8d4)", address: "Markaziy bozor", phone: "+998 94 777 88 99" },
-  { id: 5, name: "Fast Burger", emoji: "🍔", category: ["fastfood"], rating: 4.1, review_count: 142, delivery_fee: 6000, min_order: 20000, lat: 39.0612, lon: 66.8510, is_open: true, badge: "Tezkor", bg_gradient: "linear-gradient(145deg,#ea580c,#facc15)", address: "Universam yonida", phone: "+998 95 111 22 33" },
-  { id: 6, name: "Pizza House", emoji: "🍕", category: ["pizza"], rating: 4.3, review_count: 156, delivery_fee: 8000, min_order: 35000, lat: 39.0630, lon: 66.8530, is_open: true, badge: "Chegirmalar", bg_gradient: "linear-gradient(145deg,#dc2626,#fb7185)", address: "Ipak yo'li ko'chasi", phone: "+998 97 333 44 55" },
-  { id: 7, name: "Barbekyu King", emoji: "🔥", category: ["bbq"], rating: 4.5, review_count: 174, delivery_fee: 8000, min_order: 30000, lat: 39.0640, lon: 66.8545, is_open: true, badge: "Kechgacha ochiq", bg_gradient: "linear-gradient(145deg,#9333ea,#f43f5e)", address: "Guliston mahallasi", phone: "+998 99 555 66 77" },
-  { id: 8, name: "Mehnat Oshxona", emoji: "🥘", category: ["uzbek"], rating: 4.2, review_count: 89, delivery_fee: 5000, min_order: 18000, lat: 39.0620, lon: 66.8520, is_open: true, badge: "Arzon", bg_gradient: "linear-gradient(145deg,#16a34a,#84cc16)", address: "Mehnat ko'chasi", phone: "+998 90 888 99 00" },
-];
 
 const normalizeRestaurant = r => ({
   ...r,
@@ -329,8 +162,18 @@ const normalizeMenu = menu => ({
   })),
 });
 
+function StaffList({token,type}) {
+  const [rows,setRows]=useState(null);
+  useEffect(()=>{
+    fetch(API+type,{headers:{Authorization:"Bearer "+token}}).then(r=>r.json())
+      .then(data=>setRows(Array.isArray(data)?data:false)).catch(()=>setRows(false));
+  },[token,type]);
+  if (!rows) return <p>{rows===false?"Yuklanmadi":"Yuklanmoqda..."}</p>;
+  return rows.length?rows.map(r=><p key={r.id}>{r.code ? r.code+" "+r.discount_percent+"%" : r.name+(r.is_available?" (bo‘sh)":" (band)")}</p>):<p>Ro‘yxat bo‘sh</p>;
+}
+
 export default function App() {
-  const [view, setView] = useState("main");
+  const [view, setView] = useState(staffLink && !localStorage.getItem("dx_token") ? "auth" : "main");
   const [isDesktop, setIsDesktop] = useState(typeof window !== "undefined" && window.innerWidth >= 768);
   useEffect(() => {
     const onResize = () => setIsDesktop(window.innerWidth >= 768);
@@ -349,7 +192,7 @@ export default function App() {
   });
   const [cart, setCart] = useState({});
   const [menuCat, setMenuCat] = useState("");
-  const [orders, setOrders] = useState(() => readStoredOrders());
+  const [orders,setOrders] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [userLoc, setUserLoc] = useState(SHAHRISABZ);
   const [locLoading, setLocLoading] = useState(false);
@@ -369,44 +212,54 @@ export default function App() {
   const [reviewText, setReviewText] = useState("");
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminTab, setAdminTab] = useState("overview");
-  const [adminRole, setAdminRole] = useState("admin");
-  const [courierName, setCourierName] = useState(COURIERS[0]);
+  const [panel,setPanel] = useState(null);
+  const [offline,setOffline] = useState(false);
+
   const [restaurants, setRestaurants] = useState([]);
-  const [customMenus, setCustomMenus] = useState(() => readCustomMenus());
-  const [restaurantMeta, setRestaurantMeta] = useState(() => readRestaurantMeta());
+  const [customMenus,setCustomMenus] = useState({});
+
   const [adminRestaurantId, setAdminRestaurantId] = useState("");
   const [newCategory, setNewCategory] = useState("");
   const [newItem, setNewItem] = useState({ name: "", description: "", price: "", category: "", image: "", gallery: "" });
   const [editingItemId, setEditingItemId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const adminIdRef = useRef(900000);
-
   useEffect(() => {
     api.get("/api/restaurants").then(data => {
-      const list = Array.isArray(data) && data.length ? data : FALLBACK_RESTAURANTS;
-      const normalized = list.map(normalizeRestaurant);
-      setRestaurants(normalized);
-      setAdminRestaurantId(prev => prev || String(normalized[0]?.id || ""));
-      setLoading(false);
-    }).catch(() => {
-      const fallback = FALLBACK_RESTAURANTS.map(normalizeRestaurant);
-      setRestaurants(fallback);
-      setAdminRestaurantId(prev => prev || String(fallback[0]?.id || ""));
-      setLoading(false);
-    });
+      if (!Array.isArray(data)) throw Error();
+      setRestaurants(data.map(normalizeRestaurant));
+    }).catch(()=>setOffline(true)).finally(()=>setLoading(false));
   }, []);
-  const [sortBy, setSortBy] = useState("distance");
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const hash = window.location.hash.replace("#", "");
-    const role = hash === "admin-owner" ? "owner" : hash === "admin-courier" ? "courier" : hash === "admin" ? "admin" : "";
-    if (role) Promise.resolve().then(() => { setAdminRole(role); setAdminTab("overview"); setAdminOpen(true); });
-  }, []);
+  const [sortBy, setSortBy] = useState("distance");
 
   // ── Real auth (telefon → kod → token) ──
   const [token, setToken] = useState(() => localStorage.getItem("dx_token"));
-  const [user, setUser] = useState(() => { try { return JSON.parse(localStorage.getItem("dx_user")); } catch { return null; } });
+  const [user,setUser] = useState(null);
+  const courierName = user?.name;
+  const adminRole = staffRole(user?.role);
+  const allowed = restaurants.filter(r => panel?.restaurants?.some(x=>x.id===r.id));
+  const selectedAdminRestaurant = allowed.find(r=>String(r.id)===adminRestaurantId) || allowed[0];
+  const selectedId = selectedAdminRestaurant?.id;
+  useEffect(()=>{
+    if (!token || !adminRole || !adminOpen) return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const path = adminRole==="courier" ? "courier" : "restaurant";
+        const response = await fetch(API+"/api/orders/"+path+"/mine",{
+          headers:{Authorization:"Bearer "+token}, signal:controller.signal
+        });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setPanel({...data,token});
+      } catch {
+        if (!controller.signal.aborted) setPanel({error:true});
+      }
+    };
+    refresh();
+    const timer=setInterval(refresh,20000);
+    return ()=>{controller.abort();clearInterval(timer)};
+  },[adminRole,adminOpen,token]);
   const userName = user?.name || "";
   const userPhone = user?.phone ? "+" + user.phone : "";
   const userBonus = user?.bonus_points || 0;
@@ -430,34 +283,37 @@ export default function App() {
   // Foydalanuvchini va manzillarini yuklash
   useEffect(() => {
     if (!token) return;
-    fetch(API + "/api/auth/me", { headers: { Authorization: "Bearer " + token } })
+    const controller=new AbortController();
+    fetch(API + "/api/auth/me", { signal:controller.signal, headers: { Authorization: "Bearer " + token } })
       .then(r => r.ok ? r.json() : Promise.reject(r))
       .then(me => {
         setUser(me);
-        localStorage.setItem("dx_user", JSON.stringify(me));
+        if (staffRole(me.role) && staffLink) setAdminOpen(true);
         if (me.addresses?.length) {
           setAddresses(me.addresses.map(a => ({ id: a.id, label: a.label || "Manzil", addr: a.address, lat: a.lat, lon: a.lon, active: a.is_active })));
         }
       })
-      .catch(() => { localStorage.removeItem("dx_token"); localStorage.removeItem("dx_user"); setToken(null); setUser(null); });
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        if (err.status!==401) return setOffline(true);
+        localStorage.removeItem("dx_token");
+        localStorage.removeItem("dx_user");
+        setToken(null); setUser(null); setOrders([]); setPanel(null);
+        if (staffLink) setView("auth");
+      });
+    return ()=>controller.abort();
   }, [token]);
 
   // Buyurtmalar tarixini yuklash
   useEffect(() => {
-    if (!token) { Promise.resolve().then(() => setOrders(readStoredOrders())); return; }
-    fetch(API + "/api/orders", { headers: { Authorization: "Bearer " + token } })
-      .then(r => r.json())
-      .then(data => {
-        if (!Array.isArray(data)) return;
-        setOrders(prev => {
-          const next = mergeOrders(data, prev, readStoredOrders());
-          writeStoredOrders(next);
-          return next;
-        });
-      }).catch(() => {
-        setOrders(prev => mergeOrders(prev, readStoredOrders()));
-      });
-  }, [token]);
+    if (!token) return;
+    let active=true;
+    fetch(API+"/api/orders",{headers:{Authorization:"Bearer "+token}})
+      .then(r=>r.json()).then(data=>{
+        if(active && Array.isArray(data)) setOrders(prev=>mergeOrders(prev,data));
+      }).catch(()=>{ /* Preserve this session's orders while offline. */ });
+    return ()=>{active=false};
+  },[token,tab]);
 
   // Buyurtma kuzatuv ekranida — real holatni har 10 soniyada tekshirish
   useEffect(() => {
@@ -471,7 +327,7 @@ export default function App() {
             const next = prev.map(o => String(o.id) === String(trackingOrder)
               ? normalizeOrder({ ...o, stage: fresh.stage ?? o.stage, status: fresh.status || o.status })
               : o);
-            writeStoredOrders(next);
+
             return next;
           });
         }).catch(() => {});
@@ -481,18 +337,15 @@ export default function App() {
     return () => clearInterval(iv);
   }, [view, trackingOrder, token]);
 
-  useEffect(() => {
-    if (!adminOpen || !adminRestaurantId) return;
-    api.get(`/api/restaurants/${adminRestaurantId}/menu`).then(rawMenu => {
-      const menu = normalizeMenu(rawMenu);
-      if (!menu?.categories?.length && !menu?.items?.length) return;
-      setCustomMenus(prev => {
-        const next = { ...prev, [String(adminRestaurantId)]: menu };
-        writeCustomMenus(next);
-        return next;
-      });
-    }).catch(() => {});
-  }, [adminOpen, adminRestaurantId]);
+  useEffect(()=>{
+    if (!adminOpen || !selectedId || !token) return;
+    let active=true;
+    fetch(API+"/api/restaurants/"+selectedId+"/menu",{headers:{Authorization:"Bearer "+token}})
+      .then(r=>r.json()).then(data=>{
+        if(active && data.items) setCustomMenus(prev=>({...prev,[selectedId]:normalizeMenu(data)}));
+      }).catch(()=>{ /* Editing requires a successful menu read. */ });
+    return ()=>{active=false};
+  },[adminOpen,selectedId,token]);
 
   const activeAddr = addresses.find(a=>a.active) || addresses[0];
 
@@ -529,7 +382,7 @@ export default function App() {
 
   const cartCount = Object.values(cart).reduce((s,v)=>s+v,0);
   const cartSubtotal = Object.entries(cart).reduce((s,[id,qty])=>{const item=menuData.items.find(m=>m.id===+id);return s+(item?.price||0)*qty;},0);
-  const promoDisc = promoApplied ? Math.round(cartSubtotal*(PROMCODES[promoApplied].disc/100)) : 0;
+  const promoDisc = promoApplied ? Math.round(cartSubtotal*(promoApplied.discount/100)) : 0;
   const cartTotal = cartSubtotal - promoDisc + (resto?.fee||0);
 
   const addToast = (msg, type="ok") => {
@@ -558,27 +411,13 @@ export default function App() {
     setMenuCat("");
     setMenuLoading(true);
     try {
-      const m = normalizeMenu(await api.get(`/api/restaurants/${r.id}/menu`));
-      const localMenu = customMenus[String(r.id)] || { categories: [], items: [] };
-      const loadedMenu = {
-        categories: [...(m.categories || []), ...(localMenu.categories || [])],
-        items: [...(m.items || []), ...(localMenu.items || [])],
-      };
-      const menu = loadedMenu.items.length ? loadedMenu : getFallbackMenu(r);
-      const cats = menu.categories.map(c => c.name);
+      const data=await api.get("/api/restaurants/"+r.id+"/menu");
+      if (!Array.isArray(data.items)) throw Error();
+      const menu=normalizeMenu(data);
       setMenuData(menu);
-      if (cats.length) setMenuCat(cats[0]);
+      setMenuCat(menu.categories[0]?.name || "");
     } catch {
-      const localMenu = customMenus[String(r.id)] || { categories: [], items: [] };
-      const fallback = getFallbackMenu(r);
-      const menu = {
-        categories: [...fallback.categories, ...(localMenu.categories || [])],
-        items: [...fallback.items, ...(localMenu.items || [])],
-      };
-      const cats = menu.categories.map(c => c.name);
-      setMenuData(menu);
-      if (cats.length) setMenuCat(cats[0]);
-      addToast("Namunaviy menyu yuklandi");
+      addToast("Menyu yuklanmadi","err");
     }
     setMenuLoading(false);
   };
@@ -591,7 +430,7 @@ export default function App() {
   const applyPromo = () => {
     const code = promoCode.trim().toUpperCase();
     api.post("/api/promo/validate", {code}).then(data => {
-      if(data.valid){setPromoApplied(code);setPromoErr("");addToast(data.description+" 🎉");}
+      if(data.valid && data.discount>0 && data.discount<=100){setPromoApplied({code,discount:Number(data.discount)});setPromoErr("");addToast(data.description+" 🎉");}
       else{setPromoErr(data.error||"Noto'g'ri kod");setPromoApplied(null);}
     }).catch(()=>{setPromoErr("Xatolik");});
   };
@@ -618,7 +457,7 @@ export default function App() {
       address:activeAddr.addr,
       lat:activeAddr.lat, lon:activeAddr.lon,
       payment_method:payMethod,
-      promo_code:promoApplied||undefined,
+      promo_code:promoApplied?.code,
       no_call:noCall, courier_note:courierNote,
       estimated_minutes:estDelivery(resto)
     };
@@ -633,7 +472,7 @@ export default function App() {
       });
       setOrders(prev => {
         const next = mergeOrders([ord], prev);
-        writeStoredOrders(next);
+
         return next;
       });
       setCart({}); setPromoApplied(null); setPromoCode(""); setCheckoutOpen(false);
@@ -645,11 +484,18 @@ export default function App() {
     });
   };
 
-  const submitReview = () => {
-    if(!reviewOpen) return;
+  const [reviewSaving,setReviewSaving]=useState(false);
+  const submitReview = async () => {
+    if(!reviewOpen || reviewSaving || !starRest) return;
+    setReviewSaving(true);
+    const saved=await api.post("/api/orders/"+reviewOpen.id+"/review",{
+      restaurant_rating:starRest,courier_rating:starCourier||null,tags:reviewTags,comment:reviewText
+    },token).catch(()=>null);
+    setReviewSaving(false);
+    if (!saved?.id) return addToast(saved?.error==="Avval baholangan"?saved.error:"Sharh saqlanmadi. Qayta urinib ko‘ring","err");
     setOrders(prev => {
       const next = prev.map(o => String(o.id) === String(reviewOpen.id) ? { ...o, reviewed:true, rating:starRest, courierRating:starCourier, reviewTags, reviewText } : o);
-      writeStoredOrders(next);
+
       return next;
     });
     setRestaurants(prev=>prev.map(r=>{
@@ -663,34 +509,18 @@ export default function App() {
     setReviewOpen(null); setStarRest(0); setStarCourier(0); setReviewTags([]); setReviewText("");
   };
 
-  const updateOrder = (id, patch) => {
-    setOrders(prev => {
-      const next = prev.map(o => String(o.id) === String(id) ? normalizeOrder({ ...o, ...patch }) : o);
-      writeStoredOrders(next);
-      return next;
-    });
-    if (token && patch.stage !== undefined && !String(id).startsWith("local-")) {
-      api.patch(`/api/orders/${id}/stage`, { stage: patch.stage }, token).catch(() => {});
-    }
+  const updateOrder = async (id,stage) => {
+    const saved=await api.patch("/api/orders/"+id+"/stage",{stage},token).catch(()=>null);
+    if(saved?.stage!==stage) return addToast("Holat saqlanmadi","err");
+    setPanel(prev=>prev?.orders ? {...prev,orders:prev.orders.map(o=>o.id===id?{...o,...saved}:o)} : prev);
+    addToast(saved.status);
   };
-
-  const nextOrderStage = id => {
-    const order = orders.find(o => String(o.id) === String(id));
-    if (!order) return;
-    const nextStage = clampStage(order.stage + 1);
-    updateOrder(id, { stage: nextStage, status: ORDER_STAGES[nextStage] });
-    addToast(ORDER_STAGES[nextStage] + " ✓");
-  };
-
-  const selectedAdminRestaurant = restaurants.find(r => String(r.id) === String(adminRestaurantId)) || restaurants[0];
-  const selectedAdminMenu = selectedAdminRestaurant
-    ? customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant)
-    : { categories: [], items: [] };
+  const selectedAdminMenu=customMenus[selectedId] || {categories:[],items:[]};
 
   const saveCustomMenu = (restaurantId, menu) => {
     setCustomMenus(prev => {
       const next = { ...prev, [String(restaurantId)]: menu };
-      writeCustomMenus(next);
+
       return next;
     });
     if (resto && String(resto.id) === String(restaurantId)) {
@@ -701,25 +531,13 @@ export default function App() {
 
   const addAdminCategory = async () => {
     if (!selectedAdminRestaurant || !newCategory.trim()) return;
-    const current = customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant);
+    const current = selectedAdminMenu;
     const exists = current.categories.some(c => c.name.toLowerCase() === newCategory.trim().toLowerCase());
     if (exists) { addToast("Bu bo'lim bor", "err"); return; }
-    let category = {
-      id: selectedAdminRestaurant.id * 10000 + ++adminIdRef.current,
-      restaurant_id: selectedAdminRestaurant.id,
-      name: newCategory.trim(),
-      sort_order: current.categories.length + 1,
-      is_custom: true,
-    };
-    if (token) {
-      try {
-        const saved = await api.post(`/api/restaurants/${selectedAdminRestaurant.id}/categories`, { name: newCategory.trim() }, token);
-        if (!saved?.error) category = saved;
-      } catch {
-        // Backend ruxsat bermasa ham demo rejimida panel ishlashda davom etadi.
-      }
-    }
-    saveCustomMenu(selectedAdminRestaurant.id, { ...current, categories: [...current.categories, category] });
+    const category=await api.post("/api/restaurants/"+selectedId+"/categories",{name:newCategory.trim()},token).catch(()=>null);
+    if (!category?.id) return addToast("Bo‘lim saqlanmadi","err");
+    saveCustomMenu(selectedId,{...current,categories:[...current.categories,category]});
+
     setNewCategory("");
     setNewItem(prev => ({ ...prev, category: category.name }));
     addToast("Bo'lim qo'shildi ✓");
@@ -727,42 +545,23 @@ export default function App() {
 
   const addAdminItem = async () => {
     if (!selectedAdminRestaurant || !newItem.name.trim()) return;
-    const current = customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant);
+    const current = selectedAdminMenu;
     const category = current.categories.find(c => c.name === newItem.category) || current.categories[0];
     if (!category) { addToast("Avval bo'lim qo'shing", "err"); return; }
-    const price = Number(String(newItem.price).replace(/\D/g, ""));
-    if (!price) { addToast("Narx kiriting", "err"); return; }
-    let item = {
-      id: selectedAdminRestaurant.id * 100000 + ++adminIdRef.current,
-      restaurant_id: selectedAdminRestaurant.id,
-      category_id: category.id,
-      name: newItem.name.trim(),
-      description: newItem.description.trim(),
-      price,
-      image_url: newItem.image.trim() || null,
-      gallery: newItem.gallery.split(/[\n,]/).map(url=>url.trim()).filter(Boolean),
-      is_available: true,
-      is_custom: true,
+    const price = Number(newItem.price);
+    if (!Number.isSafeInteger(price) || price <= 0) return addToast("Narxni tekshiring","err");
+    const image=newItem.image.trim();
+    const payload={
+      name:newItem.name.trim(),description:newItem.description.trim(),category_id:category.id,price,
+      image_url:image.startsWith("data:")?undefined:image||null,
+      image_base64:image.startsWith("data:")?image:undefined,
+      gallery_images:newItem.gallery.split("\n").map(x=>x.trim()).filter(Boolean)
     };
-    const payload = {
-      category_id: category.id,
-      name: item.name,
-      description: item.description,
-      price,
-      image_url: item.image_url,
-      image_base64: item.image_url?.startsWith("data:image/") ? item.image_url : undefined,
-      gallery_images: item.gallery,
-    };
-    if (token) {
-      try {
-        const saved = editingItemId
-          ? await api.patch(`/api/restaurants/menu/items/${editingItemId}`, payload, token)
-          : await api.post(`/api/restaurants/${selectedAdminRestaurant.id}/menu/items`, payload, token);
-        if (!saved?.error) item = { ...item, ...saved, gallery: saved.gallery || saved.gallery_images || item.gallery };
-      } catch {
-        // Rasm katta yoki token yetarli bo'lmasa local menyu orqali sinov davom etadi.
-      }
-    }
+    const item=await (editingItemId
+      ? api.patch("/api/restaurants/menu/items/"+editingItemId,payload,token)
+      : api.post("/api/restaurants/"+selectedId+"/menu/items",payload,token)).catch(()=>null);
+    if(!item?.id) return addToast("Taom saqlanmadi","err");
+
     const items = editingItemId
       ? current.items.map(existing => String(existing.id) === String(editingItemId) ? { ...existing, ...item, id: existing.id } : existing)
       : [item, ...current.items];
@@ -786,12 +585,12 @@ export default function App() {
     addToast("Taom tahrirlashga ochildi");
   };
 
-  const deleteAdminItem = itemId => {
+  const deleteAdminItem = async itemId => {
     if (!selectedAdminRestaurant) return;
-    const current = customMenus[String(selectedAdminRestaurant.id)] || getFallbackMenu(selectedAdminRestaurant);
-    if (token && !String(itemId).startsWith("local-")) {
-      api.del(`/api/restaurants/menu/items/${itemId}`, token).catch(() => {});
-    }
+    const current = selectedAdminMenu;
+    const saved=await api.del("/api/restaurants/menu/items/"+itemId,token).catch(()=>null);
+    if(!saved?.ok) return addToast("Taom o‘chirilmadi","err");
+
     saveCustomMenu(selectedAdminRestaurant.id, { ...current, items: current.items.filter(item => String(item.id) !== String(itemId)) });
     if (String(editingItemId) === String(itemId)) {
       setEditingItemId(null);
@@ -800,35 +599,14 @@ export default function App() {
     addToast("Taom o'chirildi");
   };
 
-  const updateRestaurantMeta = (restaurantId, patch) => {
-    setRestaurantMeta(prev => {
-      const next = { ...prev, [String(restaurantId)]: { ...(prev[String(restaurantId)] || {}), ...patch } };
-      writeRestaurantMeta(next);
-      return next;
-    });
-    setRestaurants(prev => prev.map(r => String(r.id) === String(restaurantId) ? { ...r, ...patch } : r));
-    if (token && patch.hours !== undefined) {
-      api.patch(`/api/restaurants/${restaurantId}`, { work_hours: patch.hours }, token).catch(() => {});
-    }
-  };
-
-  const leastBusyCourier = () => COURIERS
-    .map(name => ({ name, count: orders.filter(o => o.courier === name && o.stage < 3).length }))
-    .sort((a,b) => a.count - b.count)[0]?.name || COURIERS[0];
-
-  const handoffToCourier = order => {
-    const courier = order.courier || leastBusyCourier();
-    updateOrder(order.id, { courier, stage: 2, status: "Tayyor, kuryerga berildi" });
-    addToast(`${courier} kuryerga berildi ✓`);
+  const updateRestaurantMeta=async (id,patch)=>{
+    const saved=await api.patch("/api/restaurants/"+id,patch,token).catch(()=>null);
+    if(!saved?.id || Object.keys(patch).some(key=>saved[key]!==patch[key])) return addToast("Saqlanmadi","err");
+    setRestaurants(prev=>prev.map(r=>r.id===id?normalizeRestaurant(saved):r));
+    addToast("Saqlandi");
   };
 
   const restaurantForOrder = order => restaurants.find(r => String(r.id) === String(order.restoId) || r.name === order.resto) || null;
-
-  const roleLink = role => {
-    if (typeof window === "undefined") return "#";
-    const base = window.location.origin + window.location.pathname;
-    return `${base}#${role === "owner" ? "admin-owner" : role === "courier" ? "admin-courier" : "admin"}`;
-  };
 
   const readImageFiles = files => Promise.all([...files].map(file => new Promise(resolve => {
     const reader = new FileReader();
@@ -1068,7 +846,7 @@ export default function App() {
             </div>
           </div>
           {ord.stage===3&&!ord.reviewed&&(
-            <button className="ob" onClick={()=>{setReviewOpen(ord);setStarRest(0);setStarCourier(0);setReviewTags([]);setReviewText("");}} style={{width:"100%",padding:"15px",fontSize:15,borderRadius:16}}>
+            <button className="ob" onClick={()=>{setView("main");setTab("orders");setReviewOpen(ord);setStarRest(0);setStarCourier(0);setReviewTags([]);setReviewText("");}} style={{width:"100%",padding:"15px",fontSize:15,borderRadius:16}}>
               ⭐ Buyurtmani baholang
             </button>
           )}
@@ -1131,8 +909,8 @@ export default function App() {
                   <button className="ob" onClick={applyPromo} style={{padding:"10px 14px",borderRadius:12,fontSize:13}}>Qo'llanish</button>
                 </div>
                 {promoErr&&<div style={{fontSize:12,color:"#ef4444",marginTop:6}}>{promoErr}</div>}
-                {promoApplied&&<div style={{fontSize:12,color:"#22c55e",marginTop:6}}>✓ {PROMCODES[promoApplied].label}</div>}
-                <div style={{fontSize:11,color:"#bbb",marginTop:6}}>Kodlar: DASTURXON10 · YANGI50 · BIRINCHI</div>
+                {promoApplied&&<div style={{fontSize:12,color:"#22c55e",marginTop:6}}>✓ {promoApplied.discount}% chegirma</div>}
+
               </div>
               <div style={{background:"white",borderRadius:20,padding:"16px",marginBottom:14,boxShadow:"0 4px 16px rgba(0,0,0,.07)"}}>
                 <div style={{fontWeight:800,fontSize:15,marginBottom:12,color:"#1a1a1a"}}>📝 Kuryer uchun izoh</div>
@@ -1189,7 +967,7 @@ export default function App() {
                 <MapPin size={12} color={P}/><span>{r.address}</span><span style={{marginLeft:8}}><Phone size={12} color={P}/></span><span style={{marginLeft:4}}>{r.phone}</span>
               </div>
               <div style={{display:"flex",alignItems:"center",gap:4,marginBottom:10,fontSize:12,color:"#888"}}>
-                <Clock size={12} color={P}/><span>Ish vaqti: {restaurantMeta[String(r.id)]?.hours || r.hours || "09:00 - 23:00"}</span>
+                <Clock size={12} color={P}/><span>Ish vaqti: {r.hours || "09:00 - 23:00"}</span>
               </div>
               {!r.open&&<div style={{background:"#fee2e2",borderRadius:12,padding:"8px 12px",fontSize:12,color:"#dc2626",fontWeight:700,marginBottom:10}}>⚠️ Ushbu restoran hozir yopiq. Keyinroq buyurtma bering.</div>}
               {cartSubtotal>0&&cartSubtotal<r.min&&<div style={{background:"#fff3cd",borderRadius:12,padding:"8px 12px",fontSize:12,color:"#92660a",fontWeight:700,marginBottom:10}}>⚠️ Minimal buyurtma: {fmt(r.min)}. Yana {fmt(r.min-cartSubtotal)} qo'shing.</div>}
@@ -1268,15 +1046,12 @@ export default function App() {
     );
   }
 
-  if(adminOpen) {
+  if(adminOpen && adminRole && token) {
+    if(panel?.token!==token) return <main style={{padding:24}}>{panel?.error?"Panelga ulanib bo‘lmadi":"Yuklanmoqda..."} <button onClick={()=>setAdminOpen(false)}>Ortga</button></main>;
     const roleLabel = adminRole === "owner" ? "Restoran egasi" : adminRole === "courier" ? "Kuryer" : "Platforma admini";
-    const ownerRestaurant = restaurants.find(r => String(r.id) === String(adminRestaurantId)) || restaurants[0];
-    const visibleRestaurants = adminRole === "owner" && ownerRestaurant ? [ownerRestaurant] : restaurants;
-    const visibleOrders = adminRole === "courier"
-      ? orders.filter(o => o.courier === courierName && o.stage < 3)
-      : adminRole === "owner"
-        ? orders.filter(o => String(o.restoId) === String(ownerRestaurant?.id) || o.resto === ownerRestaurant?.name)
-        : orders;
+    const visibleRestaurants=adminRole==="owner"?allowed.filter(r=>r.id===selectedId):allowed;
+    const visibleOrders=panel.orders.filter(o=>adminRole!=="owner"||o.restaurant_id===selectedId).map(normalizeOrder);
+
     const totalOrders = visibleOrders.length;
     const totalRev = visibleOrders.reduce((s,o)=>s+o.total,0);
     const activeOrds = visibleOrders.filter(o=>o.stage<3).length;
@@ -1284,36 +1059,27 @@ export default function App() {
       ? [["overview","📊","Ko'rsatkich"],["orders","📦","Buyurtmalar"],["restaurants","🍽️","Restoran"],["menu","➕","Menyu"],["couriers","🛵","Kuryer"],["bots","🤖","Botlar"],["promos","🎁","Promokod"]]
       : adminRole === "owner"
         ? [["overview","📊","Ko'rsatkich"],["orders","📦","Buyurtmalar"],["restaurants","🍽️","Restoran"],["menu","➕","Menyu"]]
-        : [["overview","📊","Ko'rsatkich"],["orders","📦","Mening zakazlarim"]];
+        : [["overview","📊","Ko'rsatkich"],["orders","📦","Faol buyurtmalarim"]];
     const currentAdminTab = adminTabs.some(([id]) => id === adminTab) ? adminTab : "overview";
     return (
       <div style={W}>
         <style>{CSS}</style>
         <div style={{background:"#1a1a2e",padding:"16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div>
-            <div style={{color:"white",fontWeight:900,fontSize:18}}>⚙️ Admin Panel</div>
+            <div style={{color:"white",fontWeight:900,fontSize:18}}>{adminRole==="courier"?"Kuryer kabineti":adminRole==="owner"?"Restoran kabineti":"Admin paneli"}</div>
             <div style={{color:"rgba(255,255,255,.65)",fontWeight:700,fontSize:12,marginTop:2}}>{roleLabel}</div>
           </div>
           <button onClick={()=>setAdminOpen(false)} style={{background:"rgba(255,255,255,.15)",border:"none",borderRadius:10,width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><X size={18} color="white"/></button>
         </div>
         <div style={{background:"#1a1a2e",padding:"0 16px 12px"}}>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6,marginBottom:10}}>
-            {[["admin","Admin"],["owner","Restoran egasi"],["courier","Kuryer"]].map(([role,label])=>(
-              <button key={role} onClick={()=>{setAdminRole(role);setAdminTab("overview");}} style={{border:"none",borderRadius:12,padding:"9px 6px",fontFamily:"inherit",fontWeight:900,fontSize:11,cursor:"pointer",background:adminRole===role?"white":"rgba(255,255,255,.12)",color:adminRole===role?"#1a1a2e":"white"}}>
-                {label}
-              </button>
-            ))}
-          </div>
+          {toasts.map(t=><div key={t.id} role="status" style={{color:"white"}}>{t.msg}</div>)}
+
           {adminRole==="owner"&&(
-            <select value={adminRestaurantId} onChange={e=>setAdminRestaurantId(e.target.value)} style={{width:"100%",padding:"10px",borderRadius:12,border:"none",fontFamily:"inherit",fontWeight:800,marginBottom:10}}>
-              {restaurants.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+            <select value={selectedId || ""} onChange={e=>setAdminRestaurantId(e.target.value)} style={{width:"100%",padding:"10px",borderRadius:12,border:"none",fontFamily:"inherit",fontWeight:800,marginBottom:10}}>
+              {allowed.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           )}
-          {adminRole==="courier"&&(
-            <select value={courierName} onChange={e=>setCourierName(e.target.value)} style={{width:"100%",padding:"10px",borderRadius:12,border:"none",fontFamily:"inherit",fontWeight:800,marginBottom:10}}>
-              {COURIERS.map(name=><option key={name} value={name}>{name}</option>)}
-            </select>
-          )}
+
         </div>
         <div className="hs" style={{background:"#1a1a2e",padding:"0 16px 16px",gap:6}}>
           {adminTabs.map(([t,e,l])=>(
@@ -1326,7 +1092,7 @@ export default function App() {
           {currentAdminTab==="overview"&&(
             <>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
-                {[[totalOrders,"Jami buyurtma","📦"],[activeOrds,"Faol buyurtma","🔄"],[fmt(totalRev),"Jami daromad","💰"],[adminRole==="courier"?courierName:visibleRestaurants.length,adminRole==="courier"?"Kuryer":adminRole==="owner"?"Mening restoran":"Restoranlar",adminRole==="courier"?"🛵":"🍽️"]].map(([v,l,e])=>(
+                {[[totalOrders,adminRole==="courier"?"Biriktirilgan":"Jami buyurtma","📦"],[activeOrds,"Faol buyurtma","🔄"],[fmt(totalRev),"Buyurtmalar summasi","💰"],[adminRole==="courier"?courierName:visibleRestaurants.length,adminRole==="courier"?"Kuryer":adminRole==="owner"?"Mening restoran":"Restoranlar",adminRole==="courier"?"🛵":"🍽️"]].map(([v,l,e])=>(
                   <div key={l} style={{background:"white",borderRadius:16,padding:"14px",boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
                     <div style={{fontSize:24,marginBottom:4}}>{e}</div>
                     <div style={{fontWeight:900,fontSize:18,color:"#1a1a1a"}}>{v}</div>
@@ -1371,21 +1137,9 @@ export default function App() {
                       <a href={`sms:${restaurantForOrder(o).phone || ""}`} style={{textAlign:"center",padding:"10px",borderRadius:12,background:"#eff6ff",color:"#2563eb",fontWeight:900,fontSize:12,textDecoration:"none"}}>SMS / chat</a>
                     </div>
                   )}
-                  {adminRole==="admin"&&<div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10}}>
-                    {COURIERS.map(name=>(
-                      <button key={name} onClick={()=>{updateOrder(o.id,{courier:name});addToast(name+" tayinlandi ✓");}} style={{border:"none",borderRadius:20,padding:"6px 10px",fontSize:11,fontWeight:800,fontFamily:"inherit",cursor:"pointer",background:o.courier===name?"#dcfce7":"#f5f5f5",color:o.courier===name?"#16a34a":"#666"}}>
-                        🛵 {name}
-                      </button>
-                    ))}
-                  </div>}
-                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-                    {adminRole==="owner"&&o.stage<1&&<button className="ob" onClick={()=>updateOrder(o.id,{stage:1,status:ORDER_STAGES[1]})} style={{padding:"10px",fontSize:12,borderRadius:12}}>Tayyorlashni boshlash</button>}
-                    {adminRole==="owner"&&o.stage>=1&&o.stage<2&&<button className="ob" onClick={()=>handoffToCourier(o)} style={{padding:"10px",fontSize:12,borderRadius:12}}>Tayyor, kuryerga berish</button>}
-                    {adminRole!=="owner"&&o.stage<3&&<button className="ob" onClick={()=>nextOrderStage(o.id)} style={{padding:"10px",fontSize:12,borderRadius:12}}>Keyingi holat</button>}
-                    {adminRole!=="courier"&&<button onClick={()=>updateOrder(o.id,{stage:0,status:ORDER_STAGES[0]})} style={{padding:"10px",borderRadius:12,border:`1.5px solid ${P}`,background:"white",color:P,fontFamily:"inherit",fontWeight:800,fontSize:12,cursor:"pointer"}}>Qayta qabul</button>}
-                    {adminRole!=="owner"&&<button onClick={()=>updateOrder(o.id,{stage:2,status:ORDER_STAGES[2]})} style={{padding:"10px",borderRadius:12,border:"none",background:"#eff6ff",color:"#2563eb",fontFamily:"inherit",fontWeight:800,fontSize:12,cursor:"pointer"}}>Kuryer yo'lda</button>}
-                    {adminRole!=="owner"&&<button onClick={()=>updateOrder(o.id,{stage:3,status:ORDER_STAGES[3]})} style={{padding:"10px",borderRadius:12,border:"none",background:"#dcfce7",color:"#16a34a",fontFamily:"inherit",fontWeight:800,fontSize:12,cursor:"pointer"}}>Yetkazildi</button>}
-                  </div>
+                  {adminRole==="courier" ? <a href="https://t.me/dasturxon_kuryer_bot">Kuryer botida davom etish</a>
+                    : o.stage<2 && <button className="ob" onClick={()=>updateOrder(o.id,o.stage+1)}>{o.stage===0?"Tayyorlashni boshlash":"Tayyor, kuryer chaqirish"}</button>}
+
                 </div>
               ))}
               {visibleOrders.length===0&&<div style={{textAlign:"center",color:"#aaa",fontSize:14,padding:"40px 0"}}>{adminRole==="courier" ? "Bu kuryerga hali zakas biriktirilmagan" : "Hali buyurtmalar yo'q"}</div>}
@@ -1405,13 +1159,13 @@ export default function App() {
                     </div>
                   </div>
                   <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:6}}>
-                    <button onClick={()=>setRestaurants(prev=>prev.map(x=>x.id===r.id?{...x,open:!x.open}:x))} style={{background:r.open?"#dcfce7":"#fee2e2",border:"none",borderRadius:20,padding:"4px 10px",fontSize:11,fontWeight:700,color:r.open?"#16a34a":"#dc2626",cursor:"pointer",fontFamily:"inherit"}}>
+                    <button onClick={()=>updateRestaurantMeta(r.id,{is_open:!r.open})} style={{background:r.open?"#dcfce7":"#fee2e2",border:"none",borderRadius:20,padding:"4px 10px",fontSize:11,fontWeight:700,color:r.open?"#16a34a":"#dc2626",cursor:"pointer",fontFamily:"inherit"}}>
                       {r.open?"Ochiq":"Yopiq"}
                     </button>
                   </div>
                   <div style={{width:"100%",gridColumn:"1/-1",marginTop:10}}>
                     <label style={{display:"block",fontSize:11,fontWeight:900,color:"#888",marginBottom:6}}>Ish vaqti</label>
-                    <input value={restaurantMeta[String(r.id)]?.hours || r.hours || "09:00 - 23:00"} onChange={e=>updateRestaurantMeta(r.id,{hours:e.target.value})} placeholder="09:00 - 23:00" style={{width:"100%",fontSize:13}}/>
+                    <input key={r.hours} defaultValue={r.hours} onBlur={e=>{if(e.target.value!==r.hours)updateRestaurantMeta(r.id,{work_hours:e.target.value})}}/>
                   </div>
                 </div>
               ))}
@@ -1421,7 +1175,7 @@ export default function App() {
             <div>
               <div style={{background:"white",borderRadius:16,padding:"16px",marginBottom:12,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
                 <div style={{fontWeight:900,fontSize:16,color:"#1a1a1a",marginBottom:10}}>Restoran egasi menyusi</div>
-                <select value={adminRestaurantId} onChange={e=>{setAdminRestaurantId(e.target.value);setEditingItemId(null);setNewItem({ name:"", description:"", price:"", category:"", image:"", gallery:"" });}} style={{width:"100%",padding:"12px",borderRadius:12,border:"1px solid #eadcc8",fontFamily:"inherit",fontWeight:800,marginBottom:12}}>
+                <select value={selectedId || ""} onChange={e=>{setAdminRestaurantId(e.target.value);setEditingItemId(null);setNewItem({ name:"", description:"", price:"", category:"", image:"", gallery:"" });}} style={{width:"100%",padding:"12px",borderRadius:12,border:"1px solid #eadcc8",fontFamily:"inherit",fontWeight:800,marginBottom:12}}>
                   {visibleRestaurants.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
                 <div style={{display:"flex",gap:8}}>
@@ -1468,73 +1222,11 @@ export default function App() {
               ))}
             </div>
           )}
-          {currentAdminTab==="couriers"&&(
-            <div>
-              <div style={{background:"white",borderRadius:16,padding:"16px",marginBottom:12,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
-                <div style={{fontWeight:900,fontSize:16,color:"#1a1a1a",marginBottom:8}}>Kuryer navbati</div>
-                <div style={{fontSize:13,color:"#888",lineHeight:1.5}}>Bu panel buyurtmani kuryerga tayinlash va yetkazish holatini nazorat qilish uchun. Bot server kodi alohida bo'lsa, shu statuslar backendga ulanadi.</div>
-              </div>
-              {COURIERS.map(name=>{
-                const assigned = orders.filter(o=>o.courier===name && o.stage<3);
-                return (
-                  <div key={name} style={{background:"white",borderRadius:16,padding:"14px",marginBottom:10,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
-                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-                      <div style={{fontWeight:900,fontSize:15,color:"#1a1a1a"}}>🛵 {name}</div>
-                      <span style={{background:assigned.length?"#FFF0E5":"#dcfce7",color:assigned.length?P:"#16a34a",fontWeight:800,fontSize:12,padding:"4px 10px",borderRadius:20}}>{assigned.length ? `${assigned.length} ta zakas` : "Bo'sh"}</span>
-                    </div>
-                    {assigned.map(o=><div key={o.id} style={{fontSize:12,color:"#555",padding:"4px 0"}}>{o.resto} · {fmt(o.total)} · {orderStatusText(o)}</div>)}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {currentAdminTab==="bots"&&(
-            <div>
-              <div style={{background:"white",borderRadius:16,padding:"16px",marginBottom:12,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
-                <div style={{fontWeight:900,fontSize:16,color:"#1a1a1a",marginBottom:8}}>Alohida kirish linklari</div>
-                <div style={{fontSize:13,color:"#888",lineHeight:1.5,marginBottom:12}}>Hozir GitHub Pagesda subdomen ochilmagan, lekin har rol uchun to'g'ridan-to'g'ri link tayyor. Keyin domen ulanganda bular `admin.dasturxon.uz`, `restoran.dasturxon.uz`, `kuryer.dasturxon.uz` bo'ladi.</div>
-                {[["admin","Admin"],["owner","Restoran egasi"],["courier","Kuryer"]].map(([role,label])=>(
-                  <a key={role} href={roleLink(role)} style={{display:"block",background:"#f5f5f5",color:"#1a1a1a",fontWeight:900,fontSize:12,padding:"10px 12px",borderRadius:12,textDecoration:"none",marginBottom:8}}>
-                    {label}: {roleLink(role)}
-                  </a>
-                ))}
-              </div>
-              <div style={{background:"white",borderRadius:16,padding:"16px",marginBottom:12,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
-                <div style={{fontWeight:900,fontSize:16,color:"#1a1a1a",marginBottom:8}}>Dasturxon bot</div>
-                <div style={{fontSize:13,color:"#888",lineHeight:1.5,marginBottom:12}}>Bitta Dasturxon bot ichida mijoz login kodi, restoran egasi xabarlari va kuryer tugmalari ishlashi mumkin. Login kodi Telegram orqali kelishi ishlayapti.</div>
-                <a href="https://t.me/dasturxon_app_bot" target="_blank" rel="noreferrer" style={{display:"inline-block",background:P,color:"white",fontWeight:900,fontSize:13,padding:"10px 14px",borderRadius:12,textDecoration:"none"}}>@dasturxon_app_bot</a>
-              </div>
-              <div style={{background:"white",borderRadius:16,padding:"16px",marginBottom:12,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
-                <div style={{fontWeight:900,fontSize:16,color:"#1a1a1a",marginBottom:8}}>Kuryer bot oqimi</div>
-                {["Yangi zakas kelganda restoran/admin xabar oladi","Restoran 'Tayyorlashni boshlash' bosadi","Ovqat tayyor bo'lsa 'Tayyor, kuryerga berish' bosiladi va bo'sh kuryer tanlanadi","Kuryer restoran bilan telefon/SMS orqali bog'lana oladi","Kuryer 'Yo'lga chiqdim' va 'Yetkazildi' statuslarini bosadi","Mijoz Buyurtmalarim ichida statusni ko'radi"].map((text,i)=>(
-                  <div key={text} style={{display:"flex",gap:10,alignItems:"center",padding:"8px 0",borderTop:i?"1px solid #f5e6d8":"none"}}>
-                    <CheckCircle size={16} color="#16a34a"/><span style={{fontSize:13,color:"#555",fontWeight:700}}>{text}</span>
-                  </div>
-                ))}
-              </div>
-              <div style={{background:"#1a1a2e",color:"white",borderRadius:16,padding:"16px",boxShadow:"0 2px 10px rgba(0,0,0,.08)"}}>
-                <div style={{fontWeight:900,fontSize:15,marginBottom:8}}>Bot serverda tekshiriladigan joylar</div>
-                <div style={{fontSize:12,lineHeight:1.6,opacity:.85}}>BOT_TOKEN, webhook URL, order-created notification, courier status callback, restoran owner chat_id. Bu frontendda tayyorlandi, server kodi alohida repoda bo'lsa keyingi qadamda ulaymiz.</div>
-              </div>
-            </div>
-          )}
-          {currentAdminTab==="promos"&&(
-            <div>
-              <div style={{fontWeight:800,fontSize:15,color:"#1a1a1a",marginBottom:14}}>Faol promo kodlar</div>
-              {Object.entries(PROMCODES).map(([code,info])=>(
-                <div key={code} style={{background:"white",borderRadius:16,padding:"14px 16px",marginBottom:10,boxShadow:"0 2px 10px rgba(0,0,0,.06)",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-                  <div>
-                    <div style={{fontWeight:900,fontSize:16,color:P}}>{code}</div>
-                    <div style={{fontSize:12,color:"#888",marginTop:2}}>{info.label} · {info.disc}% chegirma</div>
-                  </div>
-                  <div style={{background:"#dcfce7",color:"#16a34a",fontWeight:700,fontSize:12,padding:"4px 12px",borderRadius:20}}>Faol</div>
-                </div>
-              ))}
-              <button className="ob" onClick={()=>addToast("Yangi kod qo'shish tez orada!")} style={{width:"100%",padding:"13px",fontSize:14,borderRadius:14,marginTop:6}}>
-                + Yangi promo kod
-              </button>
-            </div>
-          )}
+          {currentAdminTab==="couriers"&&<StaffList type="/api/couriers" token={token}/>}
+
+          {currentAdminTab==="bots"&&<p><a href="https://t.me/dasturxon_app_bot">Dasturxon</a> | <a href="https://t.me/dasturxon_kuryer_bot">Kuryer boti</a></p>}
+          {currentAdminTab==="promos"&&<StaffList type="/api/admin/promos" token={token}/>}
+
         </div>
       </div>
     );
@@ -1555,7 +1247,7 @@ export default function App() {
           <div style={{background:"white",borderRadius:"24px 24px 0 0",padding:"24px 20px 40px",width:"100%",maxWidth:480}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
               <div style={{fontWeight:900,fontSize:18,color:"#1a1a1a"}}>Buyurtmani baholang</div>
-              <button onClick={()=>setReviewOpen(null)} style={{background:"#f5f5f5",border:"none",borderRadius:10,width:34,height:34,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><X size={18}/></button>
+              <button disabled={reviewSaving} onClick={()=>setReviewOpen(null)} style={{background:"#f5f5f5",border:"none",borderRadius:10,width:34,height:34,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><X size={18}/></button>
             </div>
             <div style={{marginBottom:16}}>
               <div style={{fontWeight:700,fontSize:14,color:"#555",marginBottom:8}}>Restoran ({reviewOpen.resto})</div>
@@ -1583,7 +1275,7 @@ export default function App() {
             <div style={{marginBottom:20}}>
               <textarea value={reviewText} onChange={e=>setReviewText(e.target.value)} placeholder="Batafsil fikr (ixtiyoriy)..." rows={2} style={{width:"100%"}}/>
             </div>
-            <button className="ob" onClick={submitReview} disabled={!starRest} style={{width:"100%",padding:"14px",fontSize:15,borderRadius:16}}>
+            <button className="ob" onClick={submitReview} disabled={!starRest||reviewSaving} style={{width:"100%",padding:"14px",fontSize:15,borderRadius:16}}>
               Yuborish ⭐
             </button>
           </div>
@@ -1649,12 +1341,12 @@ export default function App() {
 
           {!homeQ&&(
             <div style={{margin:"14px auto 4px",padding:"0 16px",maxWidth:isDesktop?1100:"100%",width:"100%"}}>
-              <div style={{background:"linear-gradient(135deg,#c0370a,#F97316 50%,#fbbf24)",borderRadius:20,padding:isDesktop?"32px 36px":"20px",position:"relative",overflow:"hidden",cursor:"pointer"}} onClick={()=>addToast("Aksiya: DASTURXON10 kod bilan bepul yetkazma!")}>
+              <div style={{background:"linear-gradient(135deg,#c0370a,#F97316 50%,#fbbf24)",borderRadius:20,padding:isDesktop?"32px 36px":"20px",position:"relative",overflow:"hidden",cursor:"pointer"}} onClick={()=>changeTab("search")}>
                 <div style={{position:"absolute",right:-20,top:-20,fontSize:isDesktop?140:90,opacity:.12}}>🎉</div>
                 <div style={{position:"absolute",right:isDesktop?50:20,top:"50%",transform:"translateY(-50%)",fontSize:isDesktop?72:48}}>🍽️</div>
-                <div style={{color:"rgba(255,255,255,.8)",fontSize:isDesktop?13:11,fontWeight:700,marginBottom:4,letterSpacing:1}}>MAXSUS TAKLIF</div>
-                <div style={{color:"white",fontSize:isDesktop?28:18,fontWeight:900,lineHeight:1.25,marginBottom:8}}>Birinchi buyurtmada<br/>yetkazma BEPUL!</div>
-                <div style={{background:"rgba(255,255,255,.22)",display:"inline-block",padding:"6px 14px",borderRadius:20,color:"white",fontSize:12,fontWeight:800}}>DASTURXON10 kod bilan →</div>
+                <div style={{color:"rgba(255,255,255,.8)",fontSize:isDesktop?13:11,fontWeight:700,marginBottom:4,letterSpacing:1}}>DASTURXON</div>
+                <div style={{color:"white",fontSize:isDesktop?28:18,fontWeight:900,lineHeight:1.25,marginBottom:8}}>Shahrisabzda bugun<br/>nima yeymiz?</div>
+                <div style={{background:"rgba(255,255,255,.22)",display:"inline-block",padding:"6px 14px",borderRadius:20,color:"white",fontSize:12,fontWeight:800}}>Taom izlash →</div>
               </div>
             </div>
           )}
@@ -1683,7 +1375,8 @@ export default function App() {
               <span style={{fontWeight:900,fontSize:17,color:"#1a1a1a"}}>{homeCat==="all"&&!homeQ?"Restoranlar":"Natijalar"}</span>
               <span style={{background:"#FFF0E5",color:P,fontSize:12,fontWeight:800,padding:"2px 10px",borderRadius:20}}>{filteredHome.length} ta</span>
             </div>
-            {filteredHome.length===0&&<div style={{textAlign:"center",padding:"40px 0",color:"#bbb"}}><div style={{fontSize:48,marginBottom:12}}>😕</div><div style={{fontWeight:700,fontSize:16,color:"#777"}}>Topilmadi</div></div>}
+            {offline && <p role="alert">Serverga ulanib bo‘lmadi. <button onClick={()=>location.reload()}>Qayta urinish</button></p>}
+            {!offline&&!loading&&filteredHome.length===0&&<div style={{textAlign:"center",padding:"40px 0",color:"#bbb"}}><div style={{fontSize:48,marginBottom:12}}>😕</div><div style={{fontWeight:700,fontSize:16,color:"#777"}}>Topilmadi</div></div>}
             {loading ? (
               <div style={{gridColumn:"1/-1",textAlign:"center",padding:"40px 0"}}>
                 <div style={{fontSize:36,marginBottom:12}}>🍽️</div>
@@ -1861,10 +1554,10 @@ export default function App() {
               ))}
             </div>
             <div style={{background:"white",borderRadius:20,padding:"4px 16px",marginBottom:14,boxShadow:"0 4px 16px rgba(0,0,0,.07)"}}>
-              <div className="pr" onClick={()=>setAdminOpen(true)}><div style={{display:"flex",alignItems:"center",gap:12}}><div style={{width:36,height:36,borderRadius:10,background:"#FFF0E5",display:"flex",alignItems:"center",justifyContent:"center"}}>⚙️</div><span style={{fontWeight:700,fontSize:14,color:"#1a1a1a"}}>Admin / Restoran paneli</span></div><ChevronRight size={18} color="#ddd"/></div>
+              {adminRole && <div className="pr" onClick={()=>setAdminOpen(true)}><div style={{display:"flex",alignItems:"center",gap:12}}><div style={{width:36,height:36,borderRadius:10,background:"#FFF0E5",display:"flex",alignItems:"center",justifyContent:"center"}}>⚙️</div><span style={{fontWeight:700,fontSize:14,color:"#1a1a1a"}}>Admin / Restoran paneli</span></div><ChevronRight size={18} color="#ddd"/></div>}
               <div className="pr"><div style={{display:"flex",alignItems:"center",gap:12}}><div style={{width:36,height:36,borderRadius:10,background:"#FFF0E5",display:"flex",alignItems:"center",justifyContent:"center"}}><MapPin size={17} color={P}/></div><span style={{fontWeight:700,fontSize:14,color:"#1a1a1a"}}>Manzillarim</span></div><ChevronRight size={18} color="#ddd"/></div>
               <div className="pr"><div style={{display:"flex",alignItems:"center",gap:12}}><div style={{width:36,height:36,borderRadius:10,background:"#FFF0E5",display:"flex",alignItems:"center",justifyContent:"center"}}><CreditCard size={17} color={P}/></div><span style={{fontWeight:700,fontSize:14,color:"#1a1a1a"}}>To'lov usullari</span></div><ChevronRight size={18} color="#ddd"/></div>
-              <div className="pr" style={{borderBottom:"none"}} onClick={()=>{localStorage.removeItem("dx_token");localStorage.removeItem("dx_user");setToken(null);setUser(null);setView("main");addToast("Chiqdingiz");}}>
+              <div className="pr" style={{borderBottom:"none"}} onClick={()=>{localStorage.removeItem("dx_token");localStorage.removeItem("dx_user");setToken(null);setUser(null);setPanel(null);setOrders([]);setCustomMenus({});setView("main");addToast("Chiqdingiz");}}>
                 <div style={{display:"flex",alignItems:"center",gap:12}}><div style={{width:36,height:36,borderRadius:10,background:"#FEE2E2",display:"flex",alignItems:"center",justifyContent:"center"}}><LogOut size={17} color="#ef4444"/></div><span style={{fontWeight:700,fontSize:14,color:"#ef4444"}}>Chiqish</span></div>
                 <ChevronRight size={18} color="#fca5a5"/>
               </div>
