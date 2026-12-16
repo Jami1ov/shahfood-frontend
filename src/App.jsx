@@ -758,8 +758,7 @@ export default function App() {
     <div style={{...WP,padding:"40px 24px"}}>
       <style>{CSS}</style>
       <div style={{textAlign:"center",marginBottom:32}}>
-        <div style={{fontSize:48,marginBottom:12}}>🍽️</div>
-        <div style={{fontWeight:900,fontSize:24,color:"#1a1a1a"}}>Dasturxon</div>
+        <img src="./logo.svg" alt="Dasturxon" width="150" height="119"/>
         <div style={{fontSize:13,color:"#aaa",marginTop:6}}>{loginStep==="phone" ? "Raqamingizni kiriting" : "Tasdiqlash kodi"}</div>
       </div>
 
@@ -1321,8 +1320,8 @@ export default function App() {
             <div style={{background:"white",position:"sticky",top:0,zIndex:100,boxShadow:"0 1px 12px rgba(0,0,0,.06)",padding:"16px 0"}}>
               <div style={{maxWidth:1100,margin:"0 auto",padding:"0 24px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:18}}>
                 <div onClick={()=>{setHomeCat("all");setHomeQ("");}} style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer",flexShrink:0}}>
-                  <span style={{fontSize:28}}>🍽️</span>
-                  <span style={{fontWeight:900,fontSize:22,color:P,letterSpacing:-0.5}}>Dasturxon</span>
+                  <img src="./dasturxon.svg" alt="" width="50" height="35"/>
+                  <span style={{fontWeight:900,fontSize:22,color:"#101013"}}>Dasturxon</span>
                 </div>
                 <button onClick={getLocation} style={{display:"flex",alignItems:"center",gap:10,background:"none",border:"none",cursor:"pointer",fontFamily:"inherit",minWidth:0,maxWidth:460,padding:"0 8px"}}>
                   <MapPin size={18} color={P} strokeWidth={2.5} style={{flexShrink:0}}/>
@@ -1340,7 +1339,8 @@ export default function App() {
           ) : (
           <div style={SH}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",maxWidth:isDesktop?1100:"100%",margin:"0 auto",width:"100%"}}>
-              <div>
+              <img src="./dasturxon.svg" alt="Dasturxon" width="46" height="32"/>
+              <div style={{flex:1,minWidth:0,margin:"0 12px"}}>
                 <div style={{display:"flex",alignItems:"center",gap:4,color:"#888",fontSize:12,marginBottom:2}}>
                   <MapPin size={12} color={P} strokeWidth={2.5}/>
                   <span>{activeAddr.label}</span>
