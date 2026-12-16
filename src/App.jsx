@@ -139,8 +139,17 @@ const mergeOrders = (...groups) => {
   return [...merged.values()].sort((a, b) => safeDate(b.date) - safeDate(a.date));
 };
 
+const demoNames = {1:"Shahrisabz Palace",2:"Temur Cafe"};
+const demoDish = (r,item) => {
+  const id = item.id === 23 ? 1 : item.id;
+  if (!r.demo || !(r.id===1 ? id>=1 && id<=14 : id>=15 && id<=22)) return "";
+  return "./demo/"+id+".webp";
+};
 const normalizeRestaurant = r => ({
   ...r,
+  demo: demoNames[r.id] === r.name,
+  logo: r.logo_url || (demoNames[r.id] === r.name ? "./demo/logo-"+r.id+".svg" : ""),
+  cover: r.cover_url || (demoNames[r.id] === r.name ? "./demo/cover-"+r.id+".webp" : ""),
   cats: r.category || r.cats || [],
   fee: Number(r.delivery_fee ?? r.fee) || 0,
   min: Number(r.min_order ?? r.min) || 0,
@@ -680,10 +689,10 @@ export default function App() {
 
   const RestoCard = ({r}) => (
     <div className="cd" onClick={()=>openResto(r)} style={{background:"white",borderRadius:20,overflow:"hidden",boxShadow:"0 4px 16px rgba(0,0,0,.08)"}}>
-      <div style={{background:r.bg,height:isDesktop?170:110,position:"relative",display:"flex",alignItems:"center",justifyContent:"center"}}>
-        <span style={{fontSize:isDesktop?64:42}}>{r.e}</span>
+      <div style={{background:r.cover?`center/cover url("${r.cover}")`:r.bg,height:isDesktop?170:120,position:"relative",display:"flex",alignItems:"center",justifyContent:"center"}}>
+        {r.logo?<img src={r.logo} alt="" width="44" height="44" style={{position:"absolute",left:10,bottom:8,border:"2px solid white",borderRadius:"50%"}}/>:<span style={{fontSize:isDesktop?64:42}}>{r.e}</span>}
         {!r.open&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,.45)",display:"flex",alignItems:"center",justifyContent:"center"}}><span style={{color:"white",fontWeight:800,fontSize:12,background:"rgba(0,0,0,.4)",padding:"4px 12px",borderRadius:20}}>Yopiq</span></div>}
-        <div style={{position:"absolute",top:8,left:8,background:"rgba(255,255,255,.22)",borderRadius:20,padding:"3px 10px",fontSize:11,fontWeight:700,color:"white"}}>{r.badge}</div>
+        {r.badge&&<div style={{position:"absolute",top:8,left:8,background:"rgba(0,0,0,.65)",borderRadius:20,padding:"3px 10px",fontSize:11,fontWeight:700,color:"white"}}>{r.badge}</div>}
         <button className="hb" style={{position:"absolute",top:8,right:8}} onClick={e=>toggleFav(r.id,e)}>
           <Heart size={14} fill={favs.has(r.id)?"#ef4444":"none"} color={favs.has(r.id)?"#ef4444":"#aaa"} strokeWidth={2}/>
         </button>
@@ -972,10 +981,10 @@ export default function App() {
           </div>
         ) : (
           <>
-            <div style={{background:r.bg,height:200,position:"relative",display:"flex",alignItems:"flex-end",justifyContent:"center",paddingBottom:20}}>
+            <div style={{background:r.cover?`center/cover url("${r.cover}")`:r.bg,height:200,position:"relative",display:"flex",alignItems:"flex-end",justifyContent:"center",paddingBottom:20}}>
               <button onClick={goBack} style={{position:"absolute",top:16,left:16,background:"rgba(255,255,255,.9)",border:"none",borderRadius:12,width:40,height:40,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><ArrowLeft size={20} color="#1a1a1a"/></button>
               <button onClick={e=>toggleFav(r.id,e)} style={{position:"absolute",top:16,right:16,background:"rgba(255,255,255,.9)",border:"none",borderRadius:12,width:40,height:40,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Heart size={18} fill={favs.has(r.id)?"#ef4444":"none"} color={favs.has(r.id)?"#ef4444":"#555"}/></button>
-              <span style={{fontSize:64}}>{r.e}</span>
+              {r.logo?<img src={r.logo} alt="" width="68" height="68" style={{position:"absolute",left:16,bottom:12,border:"3px solid white",borderRadius:"50%"}}/>:<span style={{fontSize:64}}>{r.e}</span>}
             </div>
             <div style={{background:"white",padding:"18px 16px 14px",boxShadow:"0 4px 20px rgba(0,0,0,.07)"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10}}>
@@ -1030,10 +1039,11 @@ export default function App() {
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
                 {menuItems.map(item=>{
                   const qty=cart[item.id]||0;
+                  const photo=item.image_url || demoDish(r,item);
                   return (
                     <div key={item.id} style={{background:"white",borderRadius:16,padding:"12px 14px",display:"flex",alignItems:"center",gap:12,boxShadow:"0 2px 10px rgba(0,0,0,.06)"}}>
-                      {item.image_url ? (
-                        <img src={item.image_url} alt="" style={{width:58,height:58,borderRadius:12,objectFit:"cover",flexShrink:0}}/>
+                      {photo ? (
+                        <img src={photo} alt={item.name} onError={e=>{const fallback=demoDish(r,item);if(fallback&&e.currentTarget.getAttribute("src")!==fallback)e.currentTarget.src=fallback}} style={{width:80,height:80,borderRadius:12,objectFit:"cover",flexShrink:0}}/>
                       ) : (
                         <div style={{background:r.bg,width:58,height:58,borderRadius:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontSize:24}}>{r.e}</div>
                       )}
