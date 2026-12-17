@@ -24,8 +24,11 @@ const api = {
 };
 
 const fmt = n => (Number(n) || 0).toLocaleString("uz-UZ") + " so'm";
-const etaLeft = o => Math.max(5, (Number(o?.eta) || 30) - (Number(o?.stage) || 0) * 8);
-const orderStatusText = o => o?.status || ORDER_STAGES[o?.stage] || "Qabul qilindi";
+const orderStatusText = o => o.stage === 0 ? "Restoran tasdig‘i kutilmoqda" : o.status || ORDER_STAGES[o.stage];
+const trackingSteps = ["Buyurtma yuborildi","Tayyorlanmoqda","Tayyor, kuryer kutilmoqda","Kuryer biriktirildi","Kuryer yo'lda","Yetkazildi"];
+const trackingStep = o => o.stage===3 ? 5 : o.stage!==2 ? o.stage :
+  o.courier_on_route_at || o.status==="Kuryer yo'lda" ? 4 :
+  o.courier_telegram_id || o.status==="Kuryer biriktirildi" ? 3 : 2;
 const haversine = (lat1,lon1,lat2,lon2) => {
   const R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
   const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
@@ -340,12 +343,15 @@ export default function App() {
   useEffect(() => {
     if (!token) return;
     let active=true;
-    fetch(API+"/api/orders",{headers:{Authorization:"Bearer "+token}})
+    const refresh=()=>fetch(API+"/api/orders",{headers:{Authorization:"Bearer "+token}})
       .then(r=>r.json()).then(data=>{
         if(active && Array.isArray(data)) setOrders(prev=>mergeOrders(prev,data));
       }).catch(()=>{ /* Preserve this session's orders while offline. */ });
-    return ()=>{active=false};
-  },[token,tab]);
+    if (view!=="main" || adminOpen) return;
+    refresh();
+    const timer=tab==="orders" ? setInterval(()=>{if(!document.hidden) refresh()},15000) : null;
+    return ()=>{active=false;clearInterval(timer)};
+  },[token,tab,view,adminOpen]);
 
   // Buyurtma kuzatuv ekranida — real holatni har 10 soniyada tekshirish
   useEffect(() => {
@@ -357,7 +363,7 @@ export default function App() {
           if (!fresh) return;
           setOrders(prev => {
             const next = prev.map(o => String(o.id) === String(trackingOrder)
-              ? normalizeOrder({ ...o, stage: fresh.stage ?? o.stage, status: fresh.status || o.status })
+              ? normalizeOrder({ ...o, ...fresh })
               : o);
 
             return next;
@@ -552,7 +558,9 @@ export default function App() {
     const saved=await api.patch("/api/orders/"+id+"/stage",{stage},token).catch(()=>null);
     if(saved?.stage!==stage) return addToast("Holat saqlanmadi","err");
     setPanel(prev=>prev?.orders ? {...prev,orders:prev.orders.map(o=>o.id===id?{...o,...saved}:o)} : prev);
-    addToast(saved.status);
+    addToast(stage!==2 ? saved.status : saved.notified
+      ? saved.notified+" ta kuryerga xabar yuborildi. Javob kutilmoqda."
+      : "Kuryerga xabar bormadi. Buyurtma navbatda.");
   };
   const selectedAdminMenu=customMenus[selectedId] || {categories:[],items:[]};
 
@@ -828,7 +836,8 @@ export default function App() {
         </div>
       </div>
     );
-    const pct = Math.round(((ord.stage+1)/ORDER_STAGES.length)*100);
+    const step=trackingStep(ord);
+    const pct = Math.round(((step+1)/trackingSteps.length)*100);
     const ordItems = normalizeOrderItems(ord);
     return (
       <div style={WP}>
@@ -843,28 +852,25 @@ export default function App() {
           <div style={{background:ord.restoBg,borderRadius:20,padding:"20px",marginBottom:20,textAlign:"center"}}>
             <div style={{fontSize:48,marginBottom:8}}>{STAGE_ICONS[ord.stage]}</div>
             <div style={{color:"white",fontWeight:900,fontSize:18,marginBottom:4}}>{orderStatusText(ord)}</div>
-            {ord.stage<3&&<div style={{color:"rgba(255,255,255,.8)",fontSize:13}}>~{etaLeft(ord)} daqiqa qoldi</div>}
+            {ord.stage===2&&ord.delivery_code&&<div style={{background:"white",borderRadius:8,padding:12,marginTop:14}}>
+              <strong style={{color:"#212121",fontSize:19}}>Yetkazish kodi: {ord.delivery_code}</strong>
+              <div style={{color:"#555",fontSize:13,marginTop:4}}>Kodni faqat taomni olganingizdan keyin kuryerga ayting.</div>
+            </div>}
           </div>
           <div style={{background:"white",borderRadius:20,padding:"20px",marginBottom:16,boxShadow:"0 4px 16px rgba(0,0,0,.07)"}}>
             <div style={{marginBottom:16}}>
               <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
                 <span style={{fontSize:13,color:"#888"}}>Holat</span>
-                <span style={{fontSize:13,fontWeight:800,color:P}}>{pct}%</span>
+                <span style={{fontSize:13,fontWeight:800,color:P}}>{step+1} / {trackingSteps.length}</span>
               </div>
               <div style={{background:"#f5e6d8",borderRadius:20,height:8,overflow:"hidden"}}>
                 <div style={{background:P,width:pct+"%",height:"100%",borderRadius:20,transition:"width 1s ease"}}/>
               </div>
             </div>
-            {ORDER_STAGES.map((s,i)=>(
-              <div key={i} style={{display:"flex",alignItems:"center",gap:12,marginBottom:i<ORDER_STAGES.length-1?12:0}}>
-                <div style={{width:32,height:32,borderRadius:"50%",background:i<=ord.stage?"#FFF0E5":"#f5f5f5",border:`2px solid ${i<=ord.stage?P:"#e5e5e5"}`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontSize:14}}>
-                  {i<=ord.stage?STAGE_ICONS[i]:"○"}
-                </div>
-                <div style={{flex:1}}>
-                  <div style={{fontWeight:i<=ord.stage?800:600,fontSize:14,color:i<=ord.stage?"#1a1a1a":"#aaa"}}>{s}</div>
-                  {i===ord.stage&&<div style={{fontSize:11,color:"#aaa",marginTop:2}}>Hozir...</div>}
-                </div>
-                {i<ord.stage&&<CheckCircle size={18} color="#22c55e"/>}
+            {trackingSteps.map((s,i)=>(
+              <div key={s} style={{display:"flex",alignItems:"center",gap:12,marginBottom:12}}>
+                <CheckCircle size={20} color={i<step||step===5?"#16934c":i===step?P:"#ddd"}/>
+                <span style={{fontWeight:i===step?900:600,fontSize:14,color:i>step?"#888":"#1a1a1a"}}>{s}</span>
               </div>
             ))}
           </div>
@@ -1498,9 +1504,9 @@ export default function App() {
                       <span style={{background:"#FFF0E5",color:P,fontSize:11,fontWeight:800,padding:"4px 10px",borderRadius:20}}>{orderStatusText(o)}</span>
                     </div>
                     <div style={{background:"#f5e6d8",borderRadius:20,height:6,overflow:"hidden",marginBottom:6}}>
-                      <div style={{background:P,width:Math.round((o.stage/(ORDER_STAGES.length-1))*100)+"%",height:"100%",borderRadius:20,transition:"width 1s"}}/>
+                      <div style={{background:P,width:((trackingStep(o)+1)/trackingSteps.length*100)+"%",height:"100%",borderRadius:20,transition:"width 1s"}}/>
                     </div>
-                    <div style={{fontSize:12,color:"#888"}}>~{etaLeft(o)} daqiqa qoldi · Kuzatish →</div>
+                    <div style={{fontSize:13,color:P,fontWeight:800}}>Buyurtmani kuzatish →</div>
                   </div>
                 ))}
               </div>
